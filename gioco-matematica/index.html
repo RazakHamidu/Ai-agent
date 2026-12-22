@@ -1,0 +1,452 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<title>Il Salto di Pix</title>
+<meta name="claude:search" content="Gioco di matematica in italiano: si scrive un'espressione, un'equazione o una disequazione e il robottino Pix la segue sul grafico per raccogliere le stelle. 24 livelli, dai numeri naturali ai sistemi a tre incognite. Puzzle grafico a tentativi.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--ink:#14213d;--blue:#3b6fb0;--orange:#d9822b;--bg:#f4f5f2;--card:#fff;--blueL:#e3ecf8;--orangeL:#fbeada}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{max-width:920px;margin:0 auto;padding:16px}
+h1{margin:4px 0;font-size:1.6rem}
+h2{margin:8px 0 4px;font-size:1.25rem}
+button{font:inherit;cursor:pointer;border:0;border-radius:8px;padding:9px 16px;background:var(--ink);color:#fff}
+button.alt{background:#fff;color:var(--ink);border:1px solid #c5cad3}
+.week{display:flex;gap:8px;margin:8px 0}
+.wk{background:var(--ink);color:#fff;border-radius:8px;width:46px;display:flex;align-items:center;justify-content:center;font-weight:700;flex:none}
+.days{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:8px;flex:1}
+.day{text-align:left;color:var(--ink);background:var(--blueL);border-left:5px solid var(--blue);padding:8px;min-height:78px;display:flex;flex-direction:column;font-size:.85rem;line-height:1.25}
+.day.o{background:var(--orangeL);border-left-color:var(--orange)}
+.day.boss{outline:2px solid var(--orange)}
+.day b{font-size:.95rem}
+.day .st{margin-top:auto;color:var(--orange)}
+@media(max-width:700px){.days{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.card{background:var(--card);border:1px solid #dde0e6;border-radius:12px;padding:14px;margin-top:10px}
+canvas{width:100%;height:auto;display:block;border-radius:10px;background:#fff;border:1px solid #dde0e6}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin-top:8px}
+input{flex:1;min-width:200px;font:1.15rem ui-monospace,Menlo,Consolas,monospace;padding:10px;border:2px solid var(--blue);border-radius:8px}
+.keys button{padding:5px 11px;background:var(--blueL);color:var(--ink);font-family:ui-monospace,monospace}
+#msg{min-height:1.5em;margin-top:8px;font-weight:600}
+.ok{color:#1d7a46}.no{color:#b3372f}
+.muted{color:#667;font-size:.9rem}
+</style>
+</head>
+<body>
+<main>
+<section id="home">
+  <h1>Il Salto di Pix</h1>
+  <p>Non scegli la risposta: <b>la costruisci</b>. Scrivi la matematica, guarda cosa succede, correggi e riprova finché Pix raccoglie tutte le stelle.</p>
+  <div id="map"></div>
+</section>
+<section id="play" hidden>
+  <button class="alt" id="back">← Calendario</button>
+  <h2 id="title"></h2>
+  <div id="goal"></div>
+  <div class="card">
+    <canvas id="cv" width="860" height="460" aria-label="Campo di gioco"></canvas>
+    <div class="row"><input id="in" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="La tua risposta"><button id="go">Salta!</button></div>
+    <div class="row keys" id="keys"></div>
+    <div id="msg" role="status"></div>
+    <div class="row"><button class="alt" id="hint">Suggerimento</button><button class="alt" id="next" hidden>Avanti →</button></div>
+    <div class="muted" id="help">Decimali con il punto (0.5). Più risposte separate da <b>;</b>. Puoi usare ^ per le potenze, | | per il valore assoluto, e / o / non per la logica.</div>
+  </div>
+</section>
+</main>
+
+<script id="core">
+"use strict";
+/* ---------- parser ---------- */
+const FUN={mcd:(a,b)=>gcd(a,b),mcm:(a,b)=>a&&b?Math.abs(a*b)/gcd(a,b):0,sqrt:Math.sqrt,resto:(a,b)=>((a%b)+b)%b,
+  pari:a=>a%2===0?1:0,multiplo:(a,b)=>b!==0&&a%b===0?1:0};
+const ARITY={mcd:2,mcm:2,sqrt:1,resto:2,pari:1,multiplo:2};
+function gcd(a,b){if(!Number.isInteger(a)||!Number.isInteger(b))return NaN;a=Math.abs(a);b=Math.abs(b);while(b)[a,b]=[b,a%b];return a;}
+function lex(s){
+  s=s.toLowerCase().replace(/²/g,"^2").replace(/³/g,"^3").replace(/≤/g,"<=").replace(/≥/g,">=").replace(/≠/g,"!=").replace(/−/g,"-").replace(/[·×]/g,"*").replace(/√/g,"sqrt");
+  const out=[],re=/\s*(\d+(?:\.\d+)?|[a-z]+|<=|>=|!=|[-+*\/:^()|,<>=]|\S)/y;let m;
+  s=s.trimEnd();
+  while(re.lastIndex<s.length&&(m=re.exec(s))){
+    const t=m[1];
+    if(/^\d/.test(t))out.push({n:+t});
+    else if(/^[a-z]+$/.test(t)){
+      if(FUN[t]||["e","o","non"].includes(t))out.push({t});
+      else for(const c of t){if(!"xyz".includes(c))throw new Error("Non capisco “"+t+"”.");out.push({t:c});}
+    } else if(/^(<=|>=|!=|[-+*\/:^()|,<>=])$/.test(t))out.push({t:t===":"?"/":t});
+    else throw new Error("Simbolo non riconosciuto: "+t);
+  }
+  return out;
+}
+function parse(s){
+  const k=lex(s);let i=0,bars=0;
+  const peek=()=>k[i]&&k[i].t, eat=t=>{if(peek()===t){i++;return true;}return false;};
+  const need=t=>{if(!eat(t))throw new Error("Manca “"+t+"”.");};
+  const or=()=>{let a=and();while(eat("o"))a={op:"or",a:[a,and()]};return a;};
+  const and=()=>{let a=not();while(eat("e"))a={op:"and",a:[a,not()]};return a;};
+  const not=()=>eat("non")?{op:"not",a:[not()]}:cmp();
+  const cmp=()=>{const terms=[add()],ops=[];while(["<",">","<=",">=","=","!="].includes(peek())){ops.push(k[i++].t);terms.push(add());}
+    return ops.length?{op:"cmp",ops,a:terms}:terms[0];};
+  const add=()=>{let a=mul();for(;;){if(eat("+"))a={op:"+",a:[a,mul()]};else if(eat("-"))a={op:"-",a:[a,mul()]};else return a;}};
+  const starts=()=>{const t=k[i];if(!t)return false;return t.n!==undefined||"xyz".includes(t.t)||t.t==="("||!!FUN[t.t]||(t.t==="|"&&bars===0);};
+  const mul=()=>{let a=un();for(;;){if(eat("*"))a={op:"*",a:[a,un()]};else if(eat("/"))a={op:"/",a:[a,un()]};else if(starts())a={op:"*",a:[a,pow()]};else return a;}};
+  const un=()=>eat("-")?{op:"neg",a:[un()]}:eat("+")?un():pow();
+  const pow=()=>{const a=atom();return eat("^")?{op:"^",a:[a,un()]}:a;};
+  const atom=()=>{
+    const t=k[i++];if(!t)throw new Error("L'espressione è incompleta.");
+    if(t.n!==undefined)return{op:"n",v:t.n};
+    if("xyz".includes(t.t))return{op:"v",v:t.t};
+    if(t.t==="("){const a=or();need(")");return{op:"par",a:[a]};}
+    if(t.t==="|"){bars++;const a=add();need("|");bars--;return{op:"abs",a:[a]};}
+    if(FUN[t.t]){need("(");const a=[add()];while(eat(","))a.push(add());need(")");
+      if(a.length!==ARITY[t.t])throw new Error(t.t+" vuole "+ARITY[t.t]+" valori.");return{op:"f",v:t.t,a};}
+    throw new Error("Qui non mi aspettavo “"+t.t+"”.");
+  };
+  const tree=or();if(i<k.length)throw new Error("Qualcosa non torna dopo “"+(k[i-1].t??k[i-1].n)+"”.");
+  return tree;
+}
+const EPS=1e-9;
+function ev(n,v={}){
+  const a=n.a, x=j=>ev(a[j],v);
+  switch(n.op){
+    case"n":return n.v; case"v":return v[n.v]??NaN; case"par":return x(0); case"neg":return -x(0); case"abs":return Math.abs(x(0));
+    case"+":return x(0)+x(1); case"-":return x(0)-x(1); case"*":return x(0)*x(1);
+    case"/":{const d=x(1);return Math.abs(d)<1e-12?NaN:x(0)/d;}
+    case"^":{const r=Math.pow(x(0),x(1));return isFinite(r)?r:NaN;}
+    case"f":return FUN[n.v](...a.map((_,j)=>x(j)));
+    case"and":return x(0)&&x(1)?1:0; case"or":return x(0)||x(1)?1:0; case"not":return x(0)?0:1;
+    case"cmp":return n.ops.every((o,j)=>{const l=x(j),r=x(j+1);if(isNaN(l)||isNaN(r))return false;const d=l-r;
+      return o==="<"?d<-EPS:o===">"?d>EPS:o==="<="?d<=EPS:o===">="?d>=-EPS:o==="="?Math.abs(d)<=EPS:Math.abs(d)>EPS;})?1:0;
+  }
+}
+const some=(n,f)=>f(n)||(n.a||[]).some(c=>some(c,f));
+const count=(n,f)=>(f(n)?1:0)+(n.a||[]).reduce((s,c)=>s+count(c,f),0);
+const hasVar=(n,name)=>some(n,m=>m.op==="v"&&(!name||m.v===name));
+const strip=n=>n.op==="par"?strip(n.a[0]):n;
+function factors(n){n=strip(n);if(n.op==="neg")return factors(n.a[0]);if(n.op==="*")return[...factors(n.a[0]),...factors(n.a[1])];
+  if(n.op==="/"&&!hasVar(n.a[1]))return factors(n.a[0]);
+  if(n.op==="^"&&strip(n.a[1]).op==="n"&&Number.isInteger(strip(n.a[1]).v))return Array(Math.min(strip(n.a[1]).v,9)).fill(strip(n.a[0]));return[n];}
+function monomial(n){n=strip(n);
+  if(n.op==="n"||n.op==="v")return true;if(n.op==="neg")return monomial(n.a[0]);
+  if(n.op==="*")return monomial(n.a[0])&&monomial(n.a[1]);
+  if(n.op==="/")return monomial(n.a[0])&&!hasVar(n.a[1]);
+  if(n.op==="^")return monomial(n.a[0])&&!hasVar(n.a[1]);return false;}
+const polynomial=n=>!some(n,m=>(m.op==="/"&&hasVar(m.a[1]))||m.op==="abs"||m.op==="cmp"||(m.op==="^"&&(hasVar(m.a[1])||!Number.isInteger(ev(m.a[1]))||ev(m.a[1])<0)));
+/* coefficienti di un'equazione lineare: a·x+b·y+c·z = d */
+function linear(t){
+  if(t.op!=="cmp"||t.ops.length!==1||t.ops[0]!=="=")throw new Error("Ogni riga deve essere un'equazione con un solo “=”.");
+  const f=(x,y,z)=>ev(t.a[0],{x,y,z})-ev(t.a[1],{x,y,z});
+  const d=f(0,0,0),c=[f(1,0,0)-d,f(0,1,0)-d,f(0,0,1)-d];
+  for(const p of[[2,3,5],[-7,4,1],[3,-2,-9]]){
+    const want=d+c[0]*p[0]+c[1]*p[1]+c[2]*p[2];
+    if(!(Math.abs(f(...p)-want)<1e-6))throw new Error("L'equazione deve essere di primo grado, senza incognite al denominatore.");}
+  return[...c,-d];
+}
+function solve(rows,n){ // Gauss: {kind:"una"|"nessuna"|"infinite", sol}
+  const m=rows.map(r=>[...r.slice(0,n),r[3]]);let rank=0;
+  for(let c=0;c<n;c++){let p=rank;for(let r=rank+1;r<m.length;r++)if(Math.abs(m[r][c])>Math.abs(m[p]?.[c]??0))p=r;
+    if(!m[p]||Math.abs(m[p][c])<EPS)continue;[m[rank],m[p]]=[m[p],m[rank]];
+    m[rank]=m[rank].map(q=>q/m[rank][c]);
+    for(let r=0;r<m.length;r++)if(r!==rank){const k=m[r][c];m[r]=m[r].map((q,j)=>q-k*m[rank][j]);}rank++;}
+  if(m.slice(rank).some(r=>Math.abs(r[n])>1e-7))return{kind:"nessuna"};
+  return rank<n?{kind:"infinite"}:{kind:"una",sol:m.slice(0,n).map(r=>r[n])};
+}
+function roots(f){ // radici in [-30,30]; i poli vengono scartati
+  const out=[],add=r=>{if(!out.some(q=>Math.abs(q-r)<1e-4))out.push(r);};
+  let px=-30,pv=f(px),zeros=0;
+  for(let j=1;j<=6000;j++){const x=-30+j/100,v=f(x);
+    if(Math.abs(v)<EPS){add(x);if(++zeros>20)return null;}
+    else if(pv*v<0){let lo=px,hi=x,l=pv;for(let q=0;q<50;q++){const mid=(lo+hi)/2,mv=f(mid);if(l*mv<=0)hi=mid;else{lo=mid;l=mv;}}
+      if(Math.abs(f(lo))<1e-6)add(lo);}
+    px=x;pv=v;}
+  return out;
+}
+const near=(a,b,t=1e-6)=>Math.abs(a-b)<t;
+const fmt=v=>String(Math.round(v*1000)/1000);
+const split=s=>s.split(";").map(q=>q.trim()).filter(Boolean);
+const curveText=s=>s.replace(/^\s*(y|f\s*\(\s*x\s*\))\s*=/i,"");
+
+/* ---------- giudizio: restituisce {ok,msg,draw} ---------- */
+function judge(L,text){
+  const parts=split(text);if(!parts.length)throw new Error("Scrivi qualcosa!");
+  const done=(problems,draw,good)=>({ok:!problems.length,msg:problems[0]||good||"Tutte le stelle! Ottimo salto.",draw});
+  const p=[],rule=t=>{if(L.rule&&!L.rule[0](t))p.push("Regola del livello: "+L.rule[1]);};
+  switch(L.type){
+    case"hop":{
+      const vals=parts.map(s=>{const t=parse(s);if(hasVar(t)||some(t,m=>m.op==="cmp"))throw new Error("Qui servono solo numeri e operazioni.");rule(t);
+        const v=ev(t);if(!isFinite(v))throw new Error("“"+s+"” non ha un valore.");return v;});
+      const boom=vals.find(v=>L.bombs.some(b=>near(v,b)));if(boom!==undefined)p.push("Boom! Sei atterrato su "+fmt(boom)+".");
+      const miss=L.stars.filter(s=>!vals.some(v=>near(v,s))).length;if(miss)p.push("Atterri su "+vals.map(fmt).join(", ")+". Mancano "+miss+" stelle.");
+      return done(p,{vals});}
+    case"eq":{
+      const vals=[];
+      for(const s of parts){const t=parse(s);
+        if(t.op!=="cmp"||t.ops.length!==1||t.ops[0]!=="="||!hasVar(t,"x")||hasVar(t,"y")||hasVar(t,"z"))throw new Error("Scrivi un'equazione nell'incognita x.");
+        rule(t);const r=roots(x=>ev(t.a[0],{x})-ev(t.a[1],{x}));
+        if(r===null){p.push("Questa è un'identità (o quasi): ha infinite soluzioni.");continue;}
+        if(!r.length)p.push("“"+s+"” è impossibile: nessuna soluzione.");
+        vals.push(...r);}
+      const extra=vals.find(v=>!L.stars.some(q=>near(v,q,1e-4)));if(extra!==undefined)p.push("Pix finisce su x = "+fmt(extra)+", dove non c'è nessuna stella.");
+      const miss=L.stars.filter(q=>!vals.some(v=>near(v,q,1e-4))).length;if(miss)p.push("Mancano "+miss+" stelle.");
+      return done(p,{vals});}
+    case"region":{
+      const trees=parts.map(parse);
+      for(const t of trees){if(!some(t,m=>m.op==="cmp")||!hasVar(t,"x")||hasVar(t,"y")||hasVar(t,"z"))throw new Error("Scrivi una disequazione nell'incognita x.");}
+      const all=trees.length>1?{op:"and",a:trees}:trees[0];rule(all);
+      const inside=x=>trees.every(t=>ev(t,{x}));
+      const miss=L.stars.filter(x=>!inside(x)),hit=L.bombs.filter(inside);
+      if(hit.length)p.push("Il ponte tocca la lava in x = "+fmt(hit[0])+".");
+      if(miss.length)p.push("Il ponte non arriva alla stella in x = "+fmt(miss[0])+".");
+      return done(p,{inside});}
+    case"set":case"rel":{
+      const trees=parts.map(parse),all=trees.length>1?{op:"and",a:trees}:trees[0];
+      if(!hasVar(all,"x")||(L.type==="rel"&&!hasVar(all,"y")))throw new Error(L.type==="rel"?"La condizione deve legare x e y.":"Scrivi una condizione su x.");
+      rule(all);const lit=[],cells=[];
+      if(L.type==="set")for(let x=1;x<=L.size;x++)cells.push([x]);else for(let x=1;x<=L.size;x++)for(let y=1;y<=L.size;y++)cells.push([x,y]);
+      let wrong=0,miss=0;
+      for(const c of cells){const on=!!ev(all,{x:c[0],y:c[1]}),want=L.want(...c);if(on){lit.push(c.join());if(!want)wrong++;}else if(want)miss++;}
+      if(wrong)p.push("Hai acceso "+wrong+" caselle con la bomba.");if(miss)p.push("Restano "+miss+" stelle al buio.");
+      return done(p,{lit});}
+    case"curve":{
+      if(parts.length>1)throw new Error("Scrivi una sola funzione.");
+      const t=parse(curveText(parts[0]));
+      if(hasVar(t,"y")||hasVar(t,"z")||some(t,m=>m.op==="cmp"))throw new Error("Scrivi la funzione nella forma y = … usando solo x.");
+      rule(t);const f=x=>ev(t,{x});
+      const miss=L.stars.filter(([x,y])=>!near(f(x),y,.02)).length;
+      for(const[x1,y1,x2,y2]of L.walls||[])for(let j=0;j<=100;j++){const x=x1+(x2-x1)*j/100,y=f(x);if(y>y1&&y<y2){p.push("Pix sbatte contro un muro in x = "+fmt(x)+".");j=101;}}
+      if(miss)p.push("La traiettoria manca "+miss+" stelle.");
+      return done(p,{f});}
+    case"lines":{
+      if(parts.length!==2)throw new Error("Servono due equazioni separate da ;");
+      const trees=parts.map(parse),rows=trees.map(linear);trees.forEach(rule);
+      if(rows.some(r=>r[2]))throw new Error("Qui le incognite sono solo x e y.");
+      if(rows.some(r=>!r[0]&&!r[1]))throw new Error("Ogni equazione deve contenere x o y.");
+      const s=solve(rows,2);
+      if(L.parallel){
+        const miss=L.stars.filter(([x,y])=>!rows.some(r=>near(r[0]*x+r[1]*y,r[3]))).length;
+        if(s.kind!=="nessuna")p.push(s.kind==="una"?"Le rette si incontrano: il sistema ha una soluzione.":"Le due rette coincidono: infinite soluzioni.");
+        if(miss)p.push("Le rette mancano "+miss+" stelle.");
+      }else if(s.kind!=="una")p.push(s.kind==="nessuna"?"Rette parallele: il sistema è impossibile.":"Rette coincidenti: il sistema è indeterminato.");
+      else if(!near(s.sol[0],L.stars[0][0])||!near(s.sol[1],L.stars[0][1]))p.push("Le rette si incrociano in ("+fmt(s.sol[0])+"; "+fmt(s.sol[1])+"), non sul tesoro.");
+      return done(p,{rows,sol:s.sol});}
+    case"sys3":{
+      if(parts.length!==3)throw new Error("Servono tre equazioni separate da ;");
+      const rows=parts.map(parse).map(linear);
+      if(rows.some(r=>r.slice(0,3).filter(q=>Math.abs(q)>EPS).length<2))p.push("Regola del livello: ogni equazione deve avere almeno due incognite.");
+      const s=solve(rows,3),T=L.target;
+      if(s.kind!=="una")p.push(s.kind==="nessuna"?"Sistema impossibile: i tre piani non hanno punti in comune.":"Sistema indeterminato: infinite soluzioni.");
+      else if(!s.sol.every((v,j)=>near(v,T[j])))p.push("La soluzione è ("+s.sol.map(fmt).join("; ")+"), non il tesoro.");
+      return done(p,{sol:s.sol,rows});}
+  }
+}
+
+/* ---------- livelli ---------- */
+const uses=op=>t=>some(t,m=>m.op===op);
+const R=(f,txt)=>[f,txt];
+const xBothSides=t=>t.op==="cmp"&&hasVar(t.a[0],"x")&&hasVar(t.a[t.a.length-1],"x");
+const inDen=t=>some(t,m=>m.op==="/"&&hasVar(m.a[1],"x"));
+const few=(n,f=()=>true)=>[t=>count(t,m=>m.op==="cmp")<=n&&f(t),""];
+const LEVELS=[
+ {d:"30/11",n:"Numeri naturali",type:"hop",stars:[7,12,20],bombs:[10,15],view:[0,24],
+  goal:"Fai atterrare Pix sulle stelle. Ogni salto è un'operazione tra numeri naturali, per esempio 2+3.",
+  rule:R(t=>some(t,m=>["+","-","*","/","^"].includes(m.op))&&!some(t,m=>m.op==="n"&&!Number.isInteger(m.v))&&Number.isInteger(ev(t))&&ev(t)>=0,"ogni salto è un'operazione tra naturali con risultato naturale."),
+  hint:"Prova somme e prodotti: 3*4 arriva a 12.",sol:"3+4; 3*4; 4*5"},
+ {d:"1/12",n:"MCD, mcm e interi",type:"hop",stars:[-6,6,24],bombs:[0,12],view:[-12,28],
+  goal:"Atterra sulle stelle usando mcd(a,b) o mcm(a,b) in ogni salto. Anche a sinistra dello zero!",
+  rule:R(uses("f"),"ogni salto deve usare mcd o mcm."),hint:"Il segno meno davanti manda Pix a sinistra: -mcm(…,…).",sol:"-mcm(2,3); mcd(18,24); mcm(8,12)"},
+ {d:"2/12",n:"Razionali",type:"hop",stars:[-0.75,0.5,1.25],bombs:[0,1],view:[-1.5,2],
+  goal:"Ogni salto è una somma o differenza di frazioni, per esempio 1/3+1/6.",
+  rule:R(t=>count(t,m=>m.op==="/")>=2&&some(t,m=>m.op==="+"||m.op==="-"),"somma o sottrai almeno due frazioni."),hint:"Porta tutto in quarti: 1.25 sono cinque quarti.",sol:"1/4-2/2; 1/4+1/4; 1/2+3/4"},
+ {d:"3/12",n:"Potenze negative e reali",type:"hop",stars:[0.125,5,9],bombs:[1,8],view:[-1,11],
+  goal:"Ogni salto è una potenza con esponente negativo o frazionario.",
+  rule:R(t=>some(t,m=>m.op==="^"&&(ev(m.a[1])<0||!Number.isInteger(ev(m.a[1])))),"serve un esponente negativo o frazionario."),hint:"2^-3 = 1/8. E l'esponente 1/2 è la radice quadrata.",sol:"2^-3; 25^(1/2); (1/3)^-2"},
+ {d:"4/12",n:"Insiemi",type:"set",size:24,want:x=>x%2===0&&x%3===0,
+  goal:"Accendi solo A ∩ B, dove A = multipli di 2 e B = multipli di 3. Usa resto(x,n) oppure multiplo(x,n).",
+  rule:R(t=>count(t,m=>m.op==="f")>=2&&some(t,m=>m.op==="and"),"descrivi i due insiemi e intersecali con “e”."),hint:"Intersezione = e. multiplo(x,2) è l'insieme A.",sol:"multiplo(x,2) e multiplo(x,3)"},
+ {d:"5/12",n:"Logica",type:"set",size:24,want:x=>x%2===1&&x%5!==0&&x<15,
+  goal:"Accendi le stelle con una proposizione composta. Usa almeno un “non”. Hai pari(x), multiplo(x,n), e, o, non.",
+  rule:R(uses("not"),"usa almeno un “non”."),hint:"Le stelle sono dispari, minori di 15… e una famiglia di numeri è esclusa.",sol:"non pari(x) e non multiplo(x,5) e x<15"},
+ {d:"7/12",n:"Relazioni",type:"rel",size:8,want:(x,y)=>y%x===0,
+  goal:"Trova la relazione tra x e y che accende esattamente le coppie con la stella.",
+  hint:"Guarda la colonna x=2: si accendono y=2, 4, 6, 8. È la relazione “x divide y”.",sol:"multiplo(y,x)"},
+ {d:"8/12",n:"Funzioni",type:"curve",stars:[[-2,-3],[0,1],[2,5]],walls:[[-.5,3,.5,6],[.8,-4,1.4,1]],view:[-5,5,-5,7],
+  goal:"Scrivi la funzione y = … che porta Pix attraverso tutte le stelle.",hint:"Quando x aumenta di 2, di quanto sale y?",sol:"y=2x+1"},
+ {d:"9/12",n:"Funzioni particolari",type:"curve",stars:[[-2,3],[1,0],[3,2]],walls:[[0,2,2,4]],view:[-5,6,-2,6],
+  goal:"Il percorso fa una punta: serve il valore assoluto.",rule:R(uses("abs"),"usa il valore assoluto | |."),hint:"y=|x| ha la punta in 0. Come la sposti in 1?",sol:"y=|x-1|"},
+ {d:"10/12",n:"Monomi",type:"curve",stars:[[-2,-4],[0,0],[2,4]],walls:[[-1.2,-3,-.8,-1.2],[.8,1.2,1.2,3]],view:[-4,4,-5,5],
+  goal:"Un solo monomio, di grado almeno 2.",rule:R(t=>monomial(t)&&!near(ev(t,{x:2}),2*ev(t,{x:1})),"un monomio solo, di grado almeno 2."),hint:"Forma a·x³. Quanto deve valere a?",sol:"y=x^3/2"},
+ {d:"11/12",n:"Polinomi",type:"curve",stars:[[-2,0],[0,4],[2,0]],walls:[[-.5,0,.5,3]],view:[-5,5,-3,6],
+  goal:"Fai un salto a parabola con un polinomio.",rule:R(polynomial,"serve un polinomio."),hint:"Una parabola rivolta in giù: -x² + qualcosa.",sol:"y=-x^2+4"},
+ {d:"12/12",n:"Prodotti notevoli",type:"curve",stars:[[-1,4],[1,0],[3,4]],view:[-4,6,-2,7],
+  goal:"Scrivi la traiettoria come quadrato di un binomio.",rule:R(t=>some(t,m=>m.op==="^"&&hasVar(m.a[0])&&["+","-"].includes(strip(m.a[0]).op)&&ev(m.a[1])===2),"usa un quadrato di binomio (x … )^2."),hint:"Il punto più basso è in x = 1.",sol:"y=(x-1)^2"},
+ {d:"14/12",n:"Scomposizione 1",type:"curve",stars:[[-3,0],[0,-3],[1,0]],view:[-6,4,-5,6],
+  goal:"Scrivi il trinomio già scomposto in fattori.",rule:R(t=>factors(t).filter(f=>hasVar(f)).length>=2,"scrivilo come prodotto di fattori."),hint:"Se la stella è su y=0 in x=1, un fattore è (x-1).",sol:"y=(x+3)(x-1)"},
+ {d:"15/12",n:"Scomposizione 2",type:"curve",stars:[[-2,0],[0,3],[1,0],[3,0]],view:[-4,5,-5,6],
+  goal:"Tre zeri: serve un prodotto di almeno tre fattori.",rule:R(t=>factors(t).filter(f=>hasVar(f)).length>=3,"almeno tre fattori con la x."),hint:"Scrivi i tre fattori, poi aggiusta con un numero per passare da (0; 3).",sol:"y=(x+2)(x-1)(x-3)/2"},
+ {d:"16/12",n:"Equazioni lineari",type:"eq",stars:[-3,4],view:[-8,8],
+  goal:"Scrivi equazioni con la x in entrambi i membri, le cui soluzioni siano le stelle.",rule:R(xBothSides,"la x deve stare in entrambi i membri."),hint:"Parti dalla soluzione: x=4, poi aggiungi x a sinistra e a destra.",sol:"2x+1=x+5; 3x=x-6"},
+ {d:"17/12",n:"Frazioni algebriche",type:"curve",stars:[[-1,1.5],[0,1],[2,3],[3,2.5]],walls:[[.9,-1,1.1,5]],view:[-5,7,-2,6],
+  goal:"C'è un muro in x = 1: la funzione deve avere lì un punto in cui non esiste.",rule:R(inDen,"metti la x al denominatore."),hint:"Forma 1/(x - a) + b.",sol:"y=1/(x-1)+2"},
+ {d:"18/12",n:"Equazioni fratte",type:"eq",stars:[-1,3],view:[-8,8],
+  goal:"Scrivi equazioni fratte (x al denominatore) con soluzioni nelle stelle.",rule:R(inDen,"metti la x al denominatore."),hint:"6/x = 2 ha soluzione 3.",sol:"6/x=2; 4/(x+3)=2"},
+ {d:"19/12",n:"MINI-ESAME Vol. 1",boss:true,stages:[
+  {type:"hop",stars:[-4,18],bombs:[0],view:[-10,24],goal:"Prova 1: atterra con mcm o mcd.",rule:R(uses("f"),"usa mcd o mcm."),hint:"mcm(6,9)…",sol:"-mcd(8,12); mcm(6,9)"},
+  {type:"set",size:24,want:x=>x%4===0&&x%8!==0,goal:"Prova 2: multipli di 4 ma non di 8.",hint:"A meno B = A e non B.",sol:"multiplo(x,4) e non multiplo(x,8)"},
+  {type:"curve",stars:[[-1,0],[0,-4],[4,0]],view:[-4,7,-8,4],goal:"Prova 3: parabola già scomposta.",rule:R(t=>factors(t).filter(f=>hasVar(f)).length>=2,"prodotto di fattori."),hint:"Zeri in -1 e 4.",sol:"y=(x+1)(x-4)"},
+  {type:"eq",stars:[5],view:[-8,8],goal:"Prova 4: un'equazione fratta con soluzione 5.",rule:R(inDen,"x al denominatore."),hint:"10/x = …",sol:"10/x=2"}]},
+ {d:"21/12",n:"Disequazioni intere",type:"region",stars:[3,5,8],bombs:[-4,0,2.9],view:[-6,10],
+  goal:"Costruisci un ponte (le soluzioni) che copra le stelle senza toccare la lava. La x deve stare in entrambi i membri.",rule:R(xBothSides,"la x in entrambi i membri."),hint:"La stella in 3 è sul bordo: ≤ o < ?",sol:"3x-2>=x+4"},
+ {d:"22/12",n:"Sistemi di diseq. e segno",type:"region",stars:[-1.9,0,4],bombs:[-5,-2,4.1,7],view:[-8,9],
+  goal:"Scrivi un sistema di due disequazioni (separate da ;) che lasci passare solo le stelle.",rule:R(t=>count(t,m=>m.op==="cmp")>=2,"due disequazioni separate da ;"),hint:"In -2 il bordo è escluso, in 4 è incluso.",sol:"x+2>0; x-4<=0"},
+ {d:"23/12",n:"Valore assoluto e fratte",stages:[
+  {type:"region",stars:[-1,1,3],bombs:[-1.1,3.1,6],view:[-6,8],goal:"Parte 1: una sola disequazione con il valore assoluto.",rule:R(t=>uses("abs")(t)&&count(t,m=>m.op==="cmp")===1,"una disequazione con | |."),hint:"|x - centro| ≤ raggio.",sol:"|x-1|<=2"},
+  {type:"region",stars:[-4,-1.2,3.2,6],bombs:[-1,0,3],view:[-7,9],goal:"Parte 2: ora una disequazione fratta.",rule:R(inDen,"x al denominatore."),hint:"Studia il segno: numeratore e denominatore si annullano nei due bordi.",sol:"(x-3)/(x+1)>0"}]},
+ {d:"24/12",n:"Sistemi lineari 1",type:"lines",stars:[[3,2]],view:[-6,8,-4,6],
+  goal:"Il tesoro è in (3; 2). Scrivi due equazioni (separate da ;) le cui rette si incrocino lì.",hint:"Scegli un'equazione, sostituisci x=3 e y=2 e calcola il termine noto.",sol:"x+y=5; x-y=1"},
+ {d:"25/12",n:"Sistemi lineari 2",stages:[
+  {type:"lines",stars:[[-2,4]],view:[-8,6,-3,7],goal:"Parte 1: tesoro in (-2; 4). In ogni equazione devono esserci sia x sia y.",rule:R(t=>hasVar(t,"x")&&hasVar(t,"y"),"ogni equazione con x e y."),hint:"x + y = 2 passa dal tesoro.",sol:"x+y=2; 2x+y=0"},
+  {type:"lines",parallel:true,stars:[[0,1],[0,-2]],view:[-6,6,-5,5],goal:"Parte 2: costruisci un sistema impossibile le cui rette passino per le due stelle.",hint:"Stessa pendenza, quota diversa.",sol:"y=2x+1; y=2x-2"}]},
+ {d:"26/12",n:"Sistemi a 3 incognite",type:"sys3",target:[1,-2,3],
+  goal:"Il tesoro è nel punto (1; -2; 3) dello spazio. Scrivi tre equazioni con x, y, z che abbiano solo quella soluzione.",hint:"x + y + z = 2 è vera nel tesoro. Trovane altre due, non multiple.",sol:"x+y+z=2; x-y=3; y+z=1"}
+];
+if(typeof module!=="undefined")module.exports={LEVELS,judge,parse};
+</script>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id),cv=$("cv"),g=cv.getContext("2d");
+const W=cv.width,H=cv.height;
+let save={};try{save=JSON.parse(localStorage.getItem("pix-v1"))||{};}catch{}
+let lv=0,stage=0,tries=0,result=null,anim=0,raf=0;
+const L=()=>LEVELS[lv].stages?{...LEVELS[lv],...LEVELS[lv].stages[stage]}:LEVELS[lv];
+
+function home(){
+  cancelAnimationFrame(raf);$("play").hidden=true;$("home").hidden=false;
+  const map=$("map");map.textContent="";
+  for(let w=0;w<4;w++){
+    const row=document.createElement("div");row.className="week";row.innerHTML='<div class="wk">S'+(w+1)+'</div><div class="days"></div>';
+    for(let i=w*6;i<w*6+6;i++){const l=LEVELS[i],b=document.createElement("button");
+      b.className="day"+(w===3?" o":"")+(l.boss?" boss":"");
+      b.innerHTML="<b>"+l.d+"</b><span></span><span class='st'>"+"★".repeat(save[i]||0)+"</span>";
+      b.children[1].textContent=l.n;b.onclick=()=>open(i);row.lastChild.append(b);}
+    map.append(row);}
+}
+function open(i,s=0){
+  lv=i;stage=s;tries=s?tries:0;result=null;cancelAnimationFrame(raf);
+  $("home").hidden=true;$("play").hidden=false;
+  const l=L();
+  $("title").textContent=l.d+" · "+l.n+(LEVELS[i].stages?" ("+(s+1)+"/"+LEVELS[i].stages.length+")":"");
+  $("goal").textContent=l.goal;$("in").value="";$("msg").textContent="";$("next").hidden=true;
+  $("in").placeholder={hop:"es. 2+3; 4*2",eq:"es. 2x+1=7",region:"es. 2x>x+1",set:"es. x<5 o pari(x)",rel:"es. x<y",curve:"y = …",lines:"es. x+y=4; y=x",sys3:"equazione 1; equazione 2; equazione 3"}[l.type];
+  const keys={hop:["+","-","*","/","^","(",")",";","mcd(","mcm(",","],set:[" e "," o "," non ","pari(x)","multiplo(x,","resto(x,","=","<",">"],
+    rel:["x","y","=","<=",">=","+","multiplo(",","," e "],curve:["x","^","(",")","/","|"],eq:["x","=","/","(",")",";"],
+    region:["x","<",">","<=",">=","|","/","(",")",";"],lines:["x","y","=","+","-",";"],sys3:["x","y","z","=","+","-",";"]}[l.type];
+  $("keys").textContent="";
+  for(const k of keys){const b=document.createElement("button");b.textContent=k.trim();b.onclick=()=>{const e=$("in");e.setRangeText(k,e.selectionStart,e.selectionEnd,"end");e.focus();preview();};$("keys").append(b);}
+  draw();
+}
+/* anteprima dal vivo, senza giudizio: è il cuore del “provo e vedo” */
+function preview(){
+  result=null;anim=0;cancelAnimationFrame(raf);$("msg").textContent="";
+  try{result=judge(L(),$("in").value);}catch{}
+  draw();
+}
+function jump(){
+  cancelAnimationFrame(raf);tries++;
+  try{result=judge(L(),$("in").value);}catch(e){result=null;draw();say(e.message,false);return;}
+  const t0=performance.now(),dur=matchMedia("(prefers-reduced-motion: reduce)").matches?1:1600;
+  const step=t=>{anim=Math.min(1,Math.max(0,(t-t0)/dur));draw(true);if(anim<1)raf=requestAnimationFrame(step);else finish();};
+  say("Pix salta…");raf=requestAnimationFrame(step);
+}
+function say(t,ok){const m=$("msg");m.textContent=t;m.className=ok===undefined?"":ok?"ok":"no";}
+function finish(){
+  say(result.msg,result.ok);if(!result.ok)return;
+  const n=LEVELS[lv].stages?.length||1;
+  if(stage===n-1){const s=tries<=n?3:tries<=n*3?2:1;save[lv]=Math.max(save[lv]||0,s);
+    try{localStorage.setItem("pix-v1",JSON.stringify(save));}catch{}
+    say(result.msg+" "+"★".repeat(s),true);}
+  $("next").hidden=stage===n-1&&lv===LEVELS.length-1;
+}
+
+/* ---------- disegno ---------- */
+function star(x,y,on=true){g.fillStyle=on?"#e8a317":"#ccc";g.beginPath();for(let i=0;i<10;i++){const a=-Math.PI/2+i*Math.PI/5,r=i%2?5:12;g.lineTo(x+r*Math.cos(a),y+r*Math.sin(a));}g.fill();}
+function bomb(x,y){g.fillStyle="#b3372f";g.beginPath();g.arc(x,y,7,0,7);g.fill();}
+function pix(x,y){ // il robottino
+  g.fillStyle="#2a9d8f";g.fillRect(x-11,y-26,22,20);g.fillStyle="#fff";g.fillRect(x-7,y-21,5,6);g.fillRect(x+2,y-21,5,6);
+  g.fillStyle="#14213d";g.fillRect(x-5,y-19,2,3);g.fillRect(x+4,y-19,2,3);g.fillRect(x-9,y-6,6,6);g.fillRect(x+3,y-6,6,6);
+  g.fillRect(x-1,y-33,2,7);g.fillStyle="#e76f51";g.beginPath();g.arc(x,y-35,4,0,7);g.fill();}
+function text(t,x,y,size=14,color="#14213d",align="center"){g.fillStyle=color;g.font=size+"px system-ui,sans-serif";g.textAlign=align;g.fillText(t,x,y);}
+function line(x1,y1,x2,y2,c="#c9ced8",w=1){g.strokeStyle=c;g.lineWidth=w;g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke();}
+
+function numberLine(l,r,moving){
+  const[a,b]=l.view,X=v=>40+(v-a)/(b-a)*(W-80),Y=300;
+  const st=(b-a)>20?2:(b-a)>6?1:.25;
+  line(20,Y,W-20,Y,"#14213d",2);
+  for(let v=Math.ceil(a/st)*st;v<=b+1e-9;v+=st){line(X(v),Y-5,X(v),Y+5,"#14213d");text(fmt(v),X(v),Y+24,13);}
+  if(l.type==="region"&&r){g.fillStyle="rgba(42,157,143,.65)";const n=1200;for(let i=0;i<n;i++){const v=a+(b-a)*(i+.5)/n;if(r.draw.inside(v))g.fillRect(X(v)-.5,Y-10,(W-80)/n+1,20);}}
+  for(const s of l.stars)star(X(s),Y-30);
+  for(const s of l.bombs||[])bomb(X(s),Y);
+  if(l.type==="region"){const x=moving?X(a)+(X(b)-X(a))*anim:X(a);pix(x,Y-50);return;}
+  const vals=r?r.draw.vals:[];
+  let from=0>=a&&0<=b?0:a,px=X(from),py=Y;
+  if(vals.length){const k=vals.length,pos=moving?anim*k:k;
+    for(let i=0;i<k&&i<=pos;i++){const q=Math.min(1,pos-i),x0=X(i?vals[i-1]:from),x1=X(vals[i]);
+      g.strokeStyle="#2a9d8f";g.lineWidth=2;g.setLineDash([5,4]);g.beginPath();
+      for(let j=0;j<=40*q;j++){const u=j/40;px=x0+(x1-x0)*u;py=Y-160*u*(1-u)*(1+i*.25);g.lineTo(px,py);}g.stroke();g.setLineDash([]);
+      if(q===1)text(fmt(vals[i]),x1,Y+44+(i%2)*16,13,"#2a9d8f");}}
+  pix(px,py);
+}
+function cells(l,r,moving){
+  const two=l.type==="rel",cols=two?l.size:8,rows=two?l.size:Math.ceil(l.size/8),s=two?48:80,x0=(W-cols*s)/2,y0=(H-rows*s)/2-8;
+  const lit=new Set(r?r.draw.lit:[]),total=cols*rows;
+  for(let c=0;c<cols;c++)for(let w=0;w<rows;w++){
+    const x=two?c+1:w*cols+c+1,y=two?w+1:undefined,px=x0+c*s,py=y0+(two?rows-1-w:w)*s,key=two?x+","+y:String(x);
+    const shown=!moving||(w*cols+c)/total<=anim,on=lit.has(key)&&shown,want=l.want(x,y);
+    g.fillStyle=on?(want?"#bfe8d9":"#f6c4c0"):"#eef0f4";g.fillRect(px+2,py+2,s-4,s-4);
+    if(want)star(px+s/2,py+s/2+(two?0:8));else if(on)bomb(px+s/2,py+s/2+(two?0:8));
+    if(!two)text(String(x),px+s/2,py+22,16);}
+  if(two){for(let i=1;i<=l.size;i++){text(String(i),x0+(i-.5)*s,y0+rows*s+16);text(String(i),x0-12,y0+(rows-i+.5)*s+5);}
+    text("x",x0+cols*s+20,y0+rows*s+16,16);text("y",x0-12,y0-4,16);}
+}
+function plane(l,r,moving){
+  const[a,b,c,d]=l.view,X=v=>(v-a)/(b-a)*W,Y=v=>H-(v-c)/(d-c)*H;
+  for(let v=Math.ceil(a);v<=b;v++){line(X(v),0,X(v),H,v?"#e6e8ee":"#14213d");if(v)text(v,X(v),Math.min(H-4,Math.max(12,Y(0)+15)),11,"#667");}
+  for(let v=Math.ceil(c);v<=d;v++){line(0,Y(v),W,Y(v),v?"#e6e8ee":"#14213d");if(v)text(v,Math.min(W-12,Math.max(12,X(0)-10)),Y(v)+4,11,"#667");}
+  g.fillStyle="#8a5a44";for(const[x1,y1,x2,y2]of l.walls||[])g.fillRect(X(x1),Y(y2),X(x2)-X(x1),Y(y1)-Y(y2));
+  for(const[x,y]of l.stars)star(X(x),Y(y));
+  if(!r)return;
+  const end=moving?anim:1;
+  if(l.type==="curve"){
+    g.strokeStyle="#2a9d8f";g.lineWidth=3;g.beginPath();let pen=false,prev=0,last=null;
+    for(let i=0;i<=1000*end;i++){const x=a+(b-a)*i/1000,y=r.draw.f(x),ok=isFinite(y)&&y>c-(d-c)&&y<d+(d-c);
+      if(ok&&pen&&Math.abs(y-prev)<(d-c)/2)g.lineTo(X(x),Y(y));else if(ok)g.moveTo(X(x),Y(y));pen=ok;prev=y;if(ok&&y>=c&&y<=d)last=[x,y];}
+    g.stroke();if(moving&&last)pix(X(last[0]),Y(last[1]));
+  }else{
+    r.draw.rows.forEach(([p,q,,k],i)=>{g.save();const col=i?"#d9822b":"#3b6fb0";
+      if(q){const y=x=>(k-p*x)/q;line(X(a),Y(y(a)),X(a+(b-a)*end),Y(y(a+(b-a)*end)),col,3);}else line(X(k/p),H,X(k/p),H-H*end,col,3);g.restore();});
+    if(!l.parallel&&r.draw.sol&&end===1)pix(X(r.draw.sol[0]),Y(r.draw.sol[1]));
+  }
+}
+function space(l,r,moving){
+  const P=(x,y,z)=>[W/2+(x-y)*34,H/2+40+(x+y)*17-z*34];
+  [["x",6,0,0],["y",0,6,0],["z",0,0,5]].forEach(([n,x,y,z])=>{const o=P(0,0,0),e=P(x,y,z);line(...o,...e,"#14213d",2);text(n,e[0]+10,e[1],18);});
+  const guides=([x,y,z],col)=>{const s=[P(0,0,0),P(x,0,0),P(x,y,0),P(x,y,z)];g.setLineDash([5,4]);for(let i=1;i<4;i++)line(...s[i-1],...s[i],col,2);g.setLineDash([]);return s;};
+  const T=guides(l.target,"#e8a317")[3];star(...T);text("tesoro ("+l.target.join("; ")+")",T[0]+22,T[1],14,"#14213d","left");
+  const sol=r?.draw.sol;
+  if(sol&&sol.every(v=>Math.abs(v)<9)){const s=guides(sol,"#2a9d8f"),q=(moving?anim:1)*3,i=Math.min(2,Math.floor(q)),u=q-i;
+    pix(s[i][0]+(s[i+1][0]-s[i][0])*u,s[i][1]+(s[i+1][1]-s[i][1])*u);}else pix(...P(0,0,0));
+  if(sol)text("La tua soluzione: ("+sol.map(fmt).join("; ")+")",20,30,16,"#14213d","left");
+}
+function draw(moving){
+  g.clearRect(0,0,W,H);g.lineWidth=1;const l=L();
+  ({hop:numberLine,eq:numberLine,region:numberLine,set:cells,rel:cells,curve:plane,lines:plane,sys3:space})[l.type](l,result,moving);
+}
+$("go").onclick=jump;
+$("in").addEventListener("input",preview);
+$("in").addEventListener("keydown",e=>{if(e.key==="Enter")jump();});
+$("back").onclick=home;
+$("hint").onclick=()=>say("💡 "+L().hint);
+$("next").onclick=()=>{const n=LEVELS[lv].stages?.length||1;stage<n-1?open(lv,stage+1):open(lv+1);};
+home();
+</script>
+</body>
+</html>
